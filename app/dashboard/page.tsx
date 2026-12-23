@@ -1,6 +1,6 @@
 'use client';
 
-import { MotorOverviewCard } from '@/components/MotorOverviewCard';
+import { MotorOverviewCard, type MotorStatus } from '@/components/MotorOverviewCard';
 import { RealtimeStatusBar } from '@/components/RealtimeStatusBar';
 import { useRealtimeSensorData } from '@/hooks/useRealtimeSensorData';
 import dynamic from 'next/dynamic';
@@ -11,6 +11,7 @@ import { ElectricalPanel } from '@/components/ElectricalPanel';
 import { SensorStatusCard } from '@/components/SensorStatusCard';
 import { TemperaturePanel } from '@/components/TemperaturePanel';
 import { VibrationPanel } from '@/components/VibrationPanel';
+import { WaitingForData } from '@/components/WaitingForData';
 import { type ParameterType } from '@/lib/thresholds';
 
 // Dynamic import untuk komponen 3D (hanya di client, no SSR)
@@ -19,8 +20,8 @@ const Motor3DModel = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="card p-6">
-        <div className="w-full h-[500px] bg-gradient-to-br from-gray-50 to-gray-100 rounded-lg flex items-center justify-center">
+      <div className="card md:p-6">
+        <div className="w-full h-[320px] md:h-[500px] bg-gradient-to-br from-gray-50 to-gray-100 rounded-lg flex items-center justify-center">
           <div className="text-center">
             <div className="animate-spin rounded-full h-12 w-12 border-b-4 border-primary mx-auto mb-4"></div>
             <p className="text-gray-600">Loading 3D Model...</p>
@@ -30,9 +31,6 @@ const Motor3DModel = dynamic(
     ),
   }
 );
-
-// TODO: In production, allow user to select motor
-const DEFAULT_MOTOR_ID = 'motor_1';
 
 /* =======================
    SIMPLE ALERTS (LOCAL)
@@ -69,10 +67,10 @@ const SIMPLE_THRESHOLDS: Record<string, ThresholdPair> = {
 };
 
 const PARAM_LABEL: Record<string, string> = {
-  motorSurfaceTemp: 'Suhu motor',
-  bearingTemp: 'Suhu bearing',
-  vibrationRms: 'Vibrasi RMS',
-  dustDensity: 'Debu',
+  motorSurfaceTemp: 'Motor temperature',
+  bearingTemp: 'Bearing temperature',
+  vibrationRms: 'Vibration RMS',
+  dustDensity: 'Dust',
 };
 
 function parseReadingTimestamp(ts: unknown): number {
@@ -105,7 +103,7 @@ function buildSimpleAlerts(latestReading: any): SimpleAlert[] {
         status: 'OPEN',
         parameter: key,
         value,
-        message: `${label} kritikal: ${value.toFixed(2)}`,
+        message: `${label} critical: ${value.toFixed(2)}`,
         timestamp: ts,
       });
       return;
@@ -118,7 +116,7 @@ function buildSimpleAlerts(latestReading: any): SimpleAlert[] {
         status: 'OPEN',
         parameter: key,
         value,
-        message: `${label} tinggi: ${value.toFixed(2)} (>= ${th.warn})`,
+        message: `${label} high: ${value.toFixed(2)} (>= ${th.warn})`,
         timestamp: ts,
       });
     }
@@ -133,7 +131,7 @@ function buildSimpleAlerts(latestReading: any): SimpleAlert[] {
 }
 
 export default function DashboardPage() {
-  const { data, isLoading, error, isConnected } = useRealtimeSensorData(DEFAULT_MOTOR_ID);
+  const { data, isLoading, isConnected } = useRealtimeSensorData();
 
   if (isLoading) {
     return (
@@ -146,28 +144,11 @@ export default function DashboardPage() {
     );
   }
 
-  if (error) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-center">
-          <p className="text-red-500 text-lg mb-2">Error loading data</p>
-          <p className="text-gray-600">{error}</p>
-        </div>
-      </div>
-    );
+  if (!data.latestReading) {
+    return <WaitingForData />;
   }
 
-  if (!data || !data.latestReading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-center">
-          <p className="text-gray-600">No sensor data available. Please ingest data first.</p>
-        </div>
-      </div>
-    );
-  }
-
-  const { motor, latestReading, recentReadings, latestHealth } = data;
+  const { latestReading, recentReadings } = data;
 
   // Extract history for sparklines (ambil dari recentReadings, urutkan berdasarkan timestamp)
   const getHistory = (param: keyof typeof latestReading) => {
@@ -182,11 +163,11 @@ export default function DashboardPage() {
   };
 
   // Determine motor status based on health score
-  const getMotorStatus = (healthScore: number | undefined): 'Normal' | 'Perlu Inspeksi' | 'Kritikal' => {
+  const getMotorStatus = (healthScore: number | undefined): MotorStatus => {
     if (!healthScore) return 'Normal';
     if (healthScore >= 80) return 'Normal';
-    if (healthScore >= 60) return 'Perlu Inspeksi';
-    return 'Kritikal';
+    if (healthScore >= 60) return 'Needs Inspection';
+    return 'Critical';
   };
 
   // ✅ Build alerts sederhana dari latestReading
@@ -198,6 +179,7 @@ export default function DashboardPage() {
       <RealtimeStatusBar
         lastUpdate={data?.latestReading?.timestamp ? data.latestReading.timestamp : null}
         isConnected={isConnected}
+        source={data.source}
         motorName={data?.motor?.name ?? 'Unknown Motor'}
       />
 
@@ -207,10 +189,10 @@ export default function DashboardPage() {
         <div className="mb-6">
           <MotorOverviewCard
             motorName={data?.motor?.name ?? 'Unknown Motor'}
-            healthScore={data?.latestReading?.healthIndex ?? data?.latestHealth?.healthScoreMl ?? 0}
-            status={getMotorStatus(data?.latestReading?.healthIndex ?? data?.latestHealth?.healthScoreMl)}
-            operatingHoursToday={data?.operatingHoursToday ?? 0} // Real-time dari Firebase
-            dailyEnergy={data?.dailyEnergyKwh ?? 0} // Real-time dihitung dari V × I × PF
+            healthScore={data?.latestReading?.healthIndex ?? 0}
+            status={getMotorStatus(data?.latestReading?.healthIndex)}
+            operatingHoursToday={data?.operatingHoursToday ?? 0}
+            dailyEnergy={data?.dailyEnergyKwh ?? 0}
           />
         </div>
 
@@ -226,7 +208,7 @@ export default function DashboardPage() {
             powerFactor={data?.latestReading?.powerFactor ?? 1}
             gridFrequency={data?.latestReading?.gridFrequency ?? 50}
             dustDensity={data?.latestReading?.dustDensity ?? 0}
-            healthScore={data?.latestReading?.healthIndex ?? data?.latestHealth?.healthScoreMl ?? 100}
+            healthScore={data?.latestReading?.healthIndex ?? 100}
           />
         </div>
 

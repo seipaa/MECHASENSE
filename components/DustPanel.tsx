@@ -13,19 +13,16 @@ export function DustPanel({ dustDensity, soilingLossPercent }: DustPanelProps) {
   
   // Determine dust category
   const getDustCategory = (density: number) => {
-    if (density < 50) return { label: 'Baik', color: 'text-status-normal' };
-    if (density < 100) return { label: 'Sedang', color: 'text-status-warning' };
-    return { label: 'Buruk', color: 'text-status-critical' };
+    if (density < 50) return { label: 'Good', color: 'text-status-normal' };
+    if (density < 100) return { label: 'Moderate', color: 'text-status-warning' };
+    return { label: 'Poor', color: 'text-status-critical' };
   };
   
   const category = getDustCategory(dustDensity);
   
   return (
     <div className="card">
-      <h3 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
-        <svg className="w-5 h-5 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z" />
-        </svg>
+      <h3 className="text-lg font-semibold text-gray-800 mb-4">
         Dust & Air Quality
       </h3>
       
@@ -40,7 +37,7 @@ export function DustPanel({ dustDensity, soilingLossPercent }: DustPanelProps) {
             <span className="text-sm text-gray-500">µg/m³</span>
           </div>
           <p className={`text-sm font-medium mt-1 ${category.color}`}>
-            Kualitas Udara: {category.label}
+            Air Quality: {category.label}
           </p>
         </div>
         
@@ -85,8 +82,8 @@ export function DustPanel({ dustDensity, soilingLossPercent }: DustPanelProps) {
       <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg">
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-sm font-medium text-amber-800">Perkiraan Penurunan Efisiensi</p>
-            <p className="text-xs text-amber-600 mt-1">Akibat penumpukan debu</p>
+            <p className="text-sm font-medium text-amber-800">Estimated Efficiency Loss</p>
+            <p className="text-xs text-amber-600 mt-1">Due to dust accumulation</p>
           </div>
           <div className="text-right">
             <p className="text-2xl font-bold text-amber-700">
@@ -107,19 +104,13 @@ export function DustPanel({ dustDensity, soilingLossPercent }: DustPanelProps) {
       {/* Recommendations */}
       <div className="mt-3 text-xs text-gray-600 space-y-1">
         {dustDensity > 100 && (
-          <p className="flex items-center gap-1">
-            <svg className="w-4 h-4 text-status-critical" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-            </svg>
-            Disarankan untuk membersihkan area motor
+          <p className="text-status-critical">
+            Cleaning the motor area is recommended
           </p>
         )}
         {soilingLossPercent > 5 && (
-          <p className="flex items-center gap-1">
-            <svg className="w-4 h-4 text-status-warning" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-            </svg>
-            Efisiensi menurun, pertimbangkan maintenance
+          <p className="text-status-warning">
+            Efficiency is dropping, consider maintenance
           </p>
         )}
       </div>

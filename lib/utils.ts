@@ -21,7 +21,7 @@ export function formatNumber(value: number, decimals: number = 2): string {
  */
 export function formatDate(date: Date | string): string {
   const d = typeof date === 'string' ? new Date(date) : date;
-  return d.toLocaleDateString('id-ID', {
+  return d.toLocaleDateString('en-GB', {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
@@ -41,7 +41,7 @@ export function formatTime(date?: Date | string | number): string {
       : typeof date === "string"
       ? new Date(date)
       : date;
-  return d.toLocaleTimeString("id-ID", {
+  return d.toLocaleTimeString("en-GB", {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
@@ -57,13 +57,13 @@ export function timeAgo(date: Date | string): string {
   const now = new Date();
   const seconds = Math.floor((now.getTime() - d.getTime()) / 1000);
   
-  if (seconds < 60) return `${seconds} detik lalu`;
+  if (seconds < 60) return `${seconds}s ago`;
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} menit lalu`;
+  if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} jam lalu`;
+  if (hours < 24) return `${hours} h ago`;
   const days = Math.floor(hours / 24);
-  return `${days} hari lalu`;
+  return `${days} d ago`;
 }
 
 /**

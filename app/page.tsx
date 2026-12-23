@@ -44,17 +44,9 @@ export default function LandingPage() {
       {/* Continue Button */}
       <button
         onClick={handleContinue}
-        className="group px-8 py-4 bg-primary text-white font-semibold rounded-full shadow-lg hover:shadow-xl transform hover:scale-105 transition-all duration-300 flex items-center gap-3 animate-fade-in-delay-3"
+        className="px-8 py-4 bg-primary text-white font-semibold rounded-full shadow-lg hover:shadow-xl transform hover:scale-105 transition-all duration-300 animate-fade-in-delay-3"
       >
-        <span>Continue to Dashboard</span>
-        <svg 
-          className="w-5 h-5 group-hover:translate-x-1 transition-transform" 
-          fill="none" 
-          viewBox="0 0 24 24" 
-          stroke="currentColor"
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" />
-        </svg>
+        Continue to Dashboard
       </button>
       
       {/* Footer */}

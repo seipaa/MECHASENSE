@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useEffect } from 'react';
+import { useMemo, useState } from 'react';
 import { formatDate } from '@/lib/utils';
-import { getDatabase, ref, onValue } from 'firebase/database';
-import { app } from '@/lib/firebaseClient';
+import { useTelemetry } from '@/components/TelemetryProvider';
+import { runPrediction as runMlPrediction, type PredictionResult, type VibrationReading } from '@/lib/mlPrediction';
 import { symptoms } from "@/lib/expert-system/symptoms";
 import { rules } from "@/lib/expert-system/rules";
 import { fuzzyLevelToValue } from "@/lib/expert-system/fuzzyMembership";
@@ -11,42 +11,6 @@ import { fuzzyLevelToValue } from "@/lib/expert-system/fuzzyMembership";
 /* =======================
    TYPES
 ======================= */
-interface HealthScoreResult {
-  score: number;
-  category: string;
-  factors: Array<{
-    parameter: string;
-    value: number;
-    status: string;
-    penalty: number;
-  }>;
-}
-
-interface MLClassification {
-  willFailSoon: boolean;
-  failureProbability: number;
-  confidence: string;
-  thresholdMinutes: number;
-}
-
-interface MLRegression {
-  minutesToFailure: number;
-  hoursToFailure: number;
-  status: string;
-}
-
-interface PredictionResult {
-  healthScore: HealthScoreResult;
-  mlPrediction: {
-    classification: MLClassification;
-    regression: MLRegression;
-    readingsUsed: number;
-  } | null;
-  mlServiceStatus: string;
-  mlServiceError: string | null;
-  timestamp: string;
-}
-
 type UserAnswer = "No" | "Sometimes" | "Yes";
 
 interface DiagnosisResult {
@@ -57,21 +21,65 @@ interface DiagnosisResult {
   cfRule: number;
 }
 
-interface VibrationHistory {
-  vibration_rms: number;
-  timestamp: number;
-}
+const ML_WINDOW = 50;
 
-interface SensorData {
-  gridVoltage?: number;
-  motorCurrent?: number;
-  power?: number;
-  powerFactor?: number;
-  gridFrequency?: number;
-  vibrationRms?: number;
-  motorSurfaceTemp?: number;
-  bearingTemp?: number;
-  dustDensity?: number;
+const ML_ENGINE_INFO = [
+  {
+    label: 'Classification model',
+    value: 'Random Forest Classifier (300 trees, max depth 8, balanced class weight). Predicts whether the bearing fails within 300 minutes.',
+  },
+  {
+    label: 'Regression model',
+    value: 'Random Forest Regressor (300 trees, max depth 10). Estimates the remaining minutes before bearing failure.',
+  },
+  {
+    label: 'Input features',
+    value: 'Mean, standard deviation, max and min of the last 10 vibration RMS readings, preprocessed with SimpleImputer + StandardScaler.',
+  },
+  {
+    label: 'Inference engine',
+    value: 'Trained with scikit-learn 1.7, exported to ONNX, executed in the browser by ONNX Runtime Web (WebAssembly). No server required.',
+  },
+  {
+    label: 'Health score',
+    value: 'Rule-based formula (not ML): starts at 100 and subtracts a penalty for every sensor parameter in warning or critical range.',
+  },
+];
+
+const EXPERT_ENGINE_INFO = [
+  {
+    label: 'Method',
+    value: 'Rule-based expert system (forward chaining) with Certainty Factor (CF).',
+  },
+  {
+    label: 'Knowledge base',
+    value: '10 symptoms and 10 IF-THEN rules (symptom → damage & solution), each symptom weighted by an expert CF of 0.6–1.0.',
+  },
+  {
+    label: 'Fuzzy user input',
+    value: 'No = 0, Sometimes = 0.5, Yes = 1. CF of a symptom = user value × expert CF; a rule fires with the highest CF among its symptoms (OR → MAX).',
+  },
+  {
+    label: 'Severity conclusion',
+    value: 'Fired rules are scored Minor (A) = 40, Moderate (B) = 70, Severe (C) = 100 and averaged into the final severity percentage.',
+  },
+  {
+    label: 'Engine',
+    value: 'Pure TypeScript running in the browser (lib/expert-system). No server required.',
+  },
+];
+
+function EngineInfo({ items }: { items: { label: string; value: string }[] }) {
+  return (
+    <dl className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3 bg-gray-50 border border-gray-200 rounded-lg p-4 text-sm">
+      {items.map(({ label, value }) => (
+        <div key={label}>
+          <dt className="text-xs font-semibold uppercase tracking-wide text-gray-500">{label}</dt>
+          <dd className="text-gray-700 mt-0.5">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 /* =======================
@@ -87,8 +95,16 @@ export default function AICenterPage() {
   /* ===== ML PREDICTION STATE ===== */
   const [predictionResult, setPredictionResult] = useState<PredictionResult | null>(null);
   const [isLoadingPrediction, setIsLoadingPrediction] = useState(false);
-  const [vibrationHistory, setVibrationHistory] = useState<VibrationHistory[]>([]);
-  const [latestSensorData, setLatestSensorData] = useState<SensorData | null>(null);
+  const { history, latest, source } = useTelemetry();
+
+  const vibrationHistory = useMemo<VibrationReading[]>(
+    () =>
+      history
+        .filter((r) => typeof r.vibrationRms === 'number')
+        .slice(-ML_WINDOW)
+        .map((r) => ({ vibration_rms: r.vibrationRms as number, timestamp: r.timestamp })),
+    [history]
+  );
   
   /* ===== EXPERT SYSTEM STATE ===== */
   const [answers, setAnswers] = useState<Record<number, UserAnswer>>({});
@@ -98,63 +114,13 @@ export default function AICenterPage() {
     label: string;
   } | null>(null);
   
-  // Listen to Firebase for vibration history and sensor data
-  useEffect(() => {
-    const db = getDatabase(app);
-    const sensorRef = ref(db, 'sensor_data/latest');
-    
-    const unsubscribe = onValue(sensorRef, (snapshot) => {
-      const data = snapshot.val();
-      if (data) {
-        setLatestSensorData({
-          gridVoltage: data.voltage,
-          motorCurrent: data.current,
-          power: data.power,
-          powerFactor: data.pf,
-          gridFrequency: data.frequency,
-          vibrationRms: data.vibration_rms_mm_s,
-          motorSurfaceTemp: data.motor_temp,
-          bearingTemp: data.bearing_temp,
-          dustDensity: data.dust,
-        });
-        
-        if (data.vibration_rms_mm_s !== undefined) {
-          setVibrationHistory(prev => {
-            const newReading = {
-              vibration_rms: data.vibration_rms_mm_s,
-              timestamp: data.timestamp || Date.now(),
-            };
-            const updated = [...prev, newReading].slice(-50);
-            return updated;
-          });
-        }
-      }
-    });
-    
-    return () => unsubscribe();
-  }, []);
-  
   /* =======================
      ML PREDICTION
   ======================= */
   const runPrediction = async () => {
     setIsLoadingPrediction(true);
     try {
-      const response = await fetch('/api/ml/predict', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          vibrationReadings: vibrationHistory.length > 0 ? vibrationHistory : undefined,
-          sensorData: latestSensorData,
-        }),
-      });
-      const result = await response.json();
-      
-      if (result.success) {
-        setPredictionResult(result);
-      } else {
-        console.error('Prediction failed:', result.error);
-      }
+      setPredictionResult(await runMlPrediction(latest, vibrationHistory));
     } catch (error) {
       console.error('Error running prediction:', error);
     } finally {
@@ -289,37 +255,35 @@ export default function AICenterPage() {
       <div className="container mx-auto px-4 py-6">
         {/* Header */}
         <div className="mb-6">
-          <h1 className="text-3xl font-bold text-gray-800">AI Center</h1>
+          <h1 className="text-2xl md:text-3xl font-bold text-gray-800">AI Center</h1>
           <p className="text-gray-600 mt-1">Bearing Failure Prediction & Motor Health Analysis</p>
           
           <div className="mt-2 flex items-center gap-2">
             <div className={`w-2 h-2 rounded-full ${vibrationHistory.length > 0 ? 'bg-green-500 animate-pulse' : 'bg-gray-400'}`}></div>
             <span className="text-sm text-gray-600">
               {vibrationHistory.length} vibration readings collected
+              {source && ` (${source === 'simulation' ? 'simulated data' : 'live data'})`}
             </span>
           </div>
         </div>
         
         {/* ===== BEARING FAILURE PREDICTION (ML) ===== */}
         <div className="card mb-6">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
             <div>
-              <h2 className="text-xl font-semibold text-gray-800 flex items-center gap-2">
-                <svg className="w-6 h-6 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                </svg>
-                Bearing Failure Prediction
-              </h2>
+              <h2 className="text-xl font-semibold text-gray-800">Bearing Failure Prediction</h2>
               <p className="text-sm text-gray-600 mt-1">ML model for bearing failure prediction & formula-based health score</p>
             </div>
             <button
               onClick={runPrediction}
               disabled={isLoadingPrediction}
-              className="btn-primary disabled:opacity-50 disabled:cursor-not-allowed"
+              className="btn-primary shrink-0 w-full sm:w-auto disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isLoadingPrediction ? 'Analyzing...' : 'Run Analysis'}
             </button>
           </div>
+
+          <EngineInfo items={ML_ENGINE_INFO} />
           
           {predictionResult ? (
             <div className="mt-6 space-y-6">
@@ -453,20 +417,13 @@ export default function AICenterPage() {
                     </div>
                   ) : (
                     <div className="bg-yellow-50 p-4 rounded-lg border border-yellow-200">
-                      <div className="flex items-start gap-2">
-                        <svg className="w-5 h-5 text-yellow-600 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
-                          <path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
-                        </svg>
-                        <div>
-                          <p className="text-sm font-medium text-yellow-800">ML Service Unavailable</p>
-                          <p className="text-sm text-yellow-700 mt-1">
-                            {predictionResult.mlServiceError || 'Could not connect to Python ML service'}
-                          </p>
-                          <p className="text-xs text-yellow-600 mt-2">
-                            Make sure the ML service is running: <code className="bg-yellow-100 px-1 rounded">cd ml_service && python app.py</code>
-                          </p>
-                        </div>
-                      </div>
+                      <p className="text-sm font-medium text-yellow-800">ML prediction unavailable</p>
+                      <p className="text-sm text-yellow-700 mt-1">
+                        {predictionResult.mlError || 'Failed to run the ML model'}
+                      </p>
+                      <p className="text-xs text-yellow-600 mt-2">
+                        The health score is still calculated without the ML model.
+                      </p>
                     </div>
                   )}
                 </div>
@@ -474,9 +431,6 @@ export default function AICenterPage() {
             </div>
           ) : (
             <div className="text-center py-12 text-gray-500">
-              <svg className="w-16 h-16 mx-auto mb-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-              </svg>
               <p className="mb-2">Click &quot;Run Analysis&quot; to analyze motor health and bearing condition</p>
               <p className="text-sm text-gray-400">
                 {vibrationHistory.length > 0 
@@ -491,14 +445,13 @@ export default function AICenterPage() {
         <div className="card mb-6">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h2 className="text-xl font-semibold text-gray-800 flex items-center gap-2">
-                <svg className="w-6 h-6 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                </svg>
-                Expert System Motor Diagnosis
-              </h2>
+              <h2 className="text-xl font-semibold text-gray-800">Expert System Motor Diagnosis</h2>
               <p className="text-sm text-gray-600 mt-1">Rule engine-based analysis for motor problem diagnosis</p>
             </div>
+          </div>
+
+          <div className="mb-6">
+            <EngineInfo items={EXPERT_ENGINE_INFO} />
           </div>
           
           {/* Symptom Questions */}

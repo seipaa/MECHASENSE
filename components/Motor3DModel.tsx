@@ -6,6 +6,9 @@ import { OrbitControls, useGLTF, Environment, ContactShadows } from '@react-thre
 import * as THREE from 'three';
 import { getStatusColor } from '@/lib/thresholds';
 
+// Semakin besar semakin pelan putaran model 3D (60 = ±2,4 detik/putaran, 360 = ±14 detik/putaran)
+const DISPLAY_ROTATION_SLOWDOWN = 360;
+
 interface Motor3DModelProps {
   // Sensor data
   gridVoltage?: number;
@@ -271,8 +274,8 @@ function MotorModel({
     // Recalculate burning status setiap frame
     const currentIsBurning = motorSurfaceTemp > 85 || tempStatus.level === 'critical';
     
-    // Rotor rotation based on frequency (realtime)
-    const rotationDelta = (currentRotationSpeed * currentSpeedMultiplier * delta * Math.PI * 2) / 60;
+    // Rotor rotation based on frequency (realtime), diperlambat untuk tampilan (~14 detik/putaran di 50 Hz)
+    const rotationDelta = (currentRotationSpeed * currentSpeedMultiplier * delta * Math.PI * 2) / DISPLAY_ROTATION_SLOWDOWN;
     motorRef.current.rotation.y += rotationDelta;
 
     // Vibration animation - Proporsional dengan nilai RMS
@@ -356,15 +359,15 @@ function MotorModel({
  */
 export function Motor3DModel(props: Motor3DModelProps) {
   return (
-    <div className="card p-6">
-      <div className="flex items-center justify-between mb-4">
+    <div className="card md:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 mb-4">
         <h2 className="text-xl font-bold text-gray-800">3D Motor Visualization</h2>
         <div className="text-sm text-gray-600">
           Health Score: <span className="font-bold">{props.healthScore ? props.healthScore.toFixed(0) : '100'}</span>
         </div>
       </div>
 
-      <div className="w-full h-[500px] bg-gradient-to-br from-gray-50 to-gray-100 rounded-lg overflow-hidden">
+      <div className="w-full h-[320px] md:h-[500px] bg-gradient-to-br from-gray-50 to-gray-100 rounded-lg overflow-hidden">
         <Canvas
           camera={{ position: [1.5, 1.5, 1.5], fov: 50 }}
           shadows

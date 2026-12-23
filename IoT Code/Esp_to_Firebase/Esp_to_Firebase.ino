@@ -19,7 +19,7 @@
    ======================= */
 // PASTIKAN: Tanpa "https://" dan tanpa "/" di akhir
 #define FIREBASE_HOST "test-mode-62bda-default-rtdb.firebaseio.com"
-#define FIREBASE_AUTH "UK4P0trCSAcKN1iEMRNplvkYmkom3m6aHWba48DU"
+#define FIREBASE_AUTH "ISI_DATABASE_SECRET_DI_SINI"
 
 FirebaseData fbdo;
 FirebaseAuth auth;   

@@ -1,80 +1,76 @@
-import mqtt from "mqtt";
+import type { MqttClient } from 'mqtt';
+import { statusTopic, telemetryTopic } from '@/lib/telemetry/config';
+import type { BrokerStatus, TelemetryConfig } from '@/lib/telemetry/types';
 
-// Configuration
-const MQTT_BROKER_URL = "ws://192.168.1.10:8083/mqtt";
-const MQTT_OPTIONS = {
-    username: "POCO X6 5G",
-    password: "miotmiot",
-    clientId: "web-control-panel-" + Math.random().toString(16).substring(2, 8),
-};
+export interface TelemetryHandlers {
+  onStatus: (status: BrokerStatus, error?: string) => void;
+  onTelemetry: (payload: string) => void;
+  onDeviceStatus: (status: string) => void;
+}
 
-// Global client variable to maintain connection across re-renders/calls
-let client: mqtt.MqttClient | null = null;
-
-export const connectMqtt = () => {
-    if (client && client.connected) {
-        console.log("MQTT Client already connected");
-        return client;
-    }
-
-    console.log("Connecting to MQTT...");
-    client = mqtt.connect(MQTT_BROKER_URL, MQTT_OPTIONS);
-
-    client.on("connect", () => {
-        console.log("MQTT connected");
-
-        // Subscribe to status topic
-        client?.subscribe("plc/cp2e/status", (err) => {
-            if (err) {
-                console.error("Failed to subscribe to plc/cp2e/status:", err);
-            } else {
-                console.log("Subscribed to plc/cp2e/status");
-            }
-        });
-    });
-
-    client.on("message", (topic, message) => {
-        try {
-            // Basic logging as requested
-            const data = JSON.parse(message.toString());
-            console.log(`[MQTT] Message on ${topic}:`, data);
-        } catch (error) {
-            console.error("[MQTT] Error parsing message:", error);
-        }
-    });
-
-    client.on("error", (err) => {
-        console.error("MQTT connection error:", err);
-    });
-
-    client.on("close", () => {
-        console.log("MQTT connection closed");
-    });
-
-    return client;
-};
+export interface TelemetryConnection {
+  close: () => void;
+}
 
 /**
- * Sends an alert signal to Node-RED to trigger the actuator.
- * Topic: "alert/trigger" (Default, change if needed)
+ * Koneksi MQTT over WebSocket langsung dari browser ke broker
+ * (tanpa backend). Subscribe ke `<topicBase>/telemetry` dan `<topicBase>/status`.
  */
-export const sendAlert = () => {
-    if (!client || !client.connected) {
-        console.warn("MQTT client not connected. Attempting to connect...");
-        connectMqtt();
-    }
+export function connectTelemetry(config: TelemetryConfig, handlers: TelemetryHandlers): TelemetryConnection {
+  let client: MqttClient | null = null;
+  let closed = false;
 
-    const payload = JSON.stringify({
-        "Q0.00": 1,
-        "timestamp": Math.floor(Date.now() / 1000),
+  const url = config.brokerUrl.trim();
+  if (!/^wss?:\/\//i.test(url)) {
+    handlers.onStatus('error', 'Broker URL must start with ws:// or wss://');
+    return { close: () => {} };
+  }
+  if (typeof window !== 'undefined' && window.location.protocol === 'https:' && url.startsWith('ws://')) {
+    handlers.onStatus('error', 'This page is served over HTTPS, so the broker must use wss:// (browsers block ws://)');
+    return { close: () => {} };
+  }
+
+  handlers.onStatus('connecting');
+
+  import('mqtt')
+    .then(({ default: mqtt }) => {
+      if (closed) return;
+
+      client = mqtt.connect(url, {
+        clientId: `mechasense-web-${Math.random().toString(16).slice(2, 10)}`,
+        username: config.username || undefined,
+        password: config.password || undefined,
+        clean: true,
+        connectTimeout: 10_000,
+        reconnectPeriod: 5_000,
+      });
+
+      const topics = [telemetryTopic(config), statusTopic(config)];
+
+      client.on('connect', () => {
+        handlers.onStatus('connected');
+        client?.subscribe(topics, { qos: 0 }, (err) => {
+          if (err) handlers.onStatus('error', `Subscribe failed: ${err.message}`);
+        });
+      });
+      client.on('reconnect', () => handlers.onStatus('reconnecting'));
+      client.on('offline', () => handlers.onStatus('offline'));
+      client.on('error', (err) => handlers.onStatus('error', err.message));
+      client.on('message', (topic, message) => {
+        const payload = message.toString();
+        if (topic === topics[0]) handlers.onTelemetry(payload);
+        else if (topic === topics[1]) handlers.onDeviceStatus(payload.trim().toLowerCase());
+      });
+    })
+    .catch((err: unknown) => {
+      handlers.onStatus('error', err instanceof Error ? err.message : 'Failed to load the MQTT library');
     });
 
-    // Note: Using 'alert/trigger' as default topic since none was specified.
-    client?.publish("alert/trigger", payload, (err) => {
-        if (err) {
-            console.error("Failed to publish alert:", err);
-        } else {
-            console.log("Alert signal sent:", payload);
-        }
-    });
-};
+  return {
+    close: () => {
+      closed = true;
+      client?.end(true);
+      client = null;
+    },
+  };
+}

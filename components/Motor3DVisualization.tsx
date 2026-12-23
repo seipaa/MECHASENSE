@@ -142,7 +142,7 @@ export function Motor3DVisualization({
   return (
     <div className="card p-6">
       <div className="flex items-center justify-between mb-4">
-        <h2 className="text-xl font-bold text-gray-800">Motor AC 1 Fasa - Real-time Visualization</h2>
+        <h2 className="text-xl font-bold text-gray-800">Single-Phase AC Motor - Real-time Visualization</h2>
         <div className="flex items-center gap-4">
           <div className="text-right">
             <div className="text-sm text-gray-600">RPM</div>

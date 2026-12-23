@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mechasense",
+  "compatibility_date": "2025-09-01",
+  // Situs statis hasil `next build` (output: 'export'), tanpa kode Worker
+  "assets": {
+    "directory": "./out",
+    "not_found_handling": "404-page"
+  }
+}

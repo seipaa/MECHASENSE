@@ -2,10 +2,12 @@
 
 import { formatNumber } from '@/lib/utils';
 
+export type MotorStatus = 'Normal' | 'Needs Inspection' | 'Critical';
+
 interface MotorOverviewCardProps {
   motorName: string;
   healthScore: number; // 0-100
-  status: 'Normal' | 'Perlu Inspeksi' | 'Kritikal';
+  status: MotorStatus;
   operatingHoursToday: number;
   dailyEnergy: number;
 }
@@ -21,7 +23,7 @@ export function MotorOverviewCard({
   const statusColor = 
     status === 'Normal' 
       ? 'bg-status-normal' 
-      : status === 'Perlu Inspeksi' 
+      : status === 'Needs Inspection' 
       ? 'bg-status-warning' 
       : 'bg-status-critical';
   
@@ -35,8 +37,8 @@ export function MotorOverviewCard({
   
   return (
     <div className="card-dark hover:shadow-xl transition-shadow">
-      <div className="flex items-center justify-between mb-4">
-        <div>
+      <div className="flex items-center justify-between gap-4 mb-4">
+        <div className="min-w-0">
           <h2 className="text-lg font-semibold text-white mb-1">{motorName}</h2>
           <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-full ${statusColor}`}>
             <div className="status-dot bg-white"></div>
@@ -45,7 +47,7 @@ export function MotorOverviewCard({
         </div>
         
         {/* Health Score Gauge */}
-        <div className="text-center">
+        <div className="text-center shrink-0">
           <div className="relative w-24 h-24">
             <svg className="transform -rotate-90 w-24 h-24">
               <circle
@@ -78,15 +80,14 @@ export function MotorOverviewCard({
       {/* Stats */}
       <div className="grid grid-cols-2 gap-4 mt-4 pt-4 border-t border-white border-opacity-20">
         <div>
-          <p className="text-xs text-white opacity-70">Jam Operasi Hari Ini</p>
+          <p className="text-xs text-white opacity-70">Operating Hours Today</p>
           <p className="text-xl font-bold text-white">{formatNumber(operatingHoursToday, 1)} hrs</p>
         </div>
         <div>
-          <p className="text-xs text-white opacity-70">Energi Harian</p>
+          <p className="text-xs text-white opacity-70">Energy Today</p>
           <p className="text-xl font-bold text-white">{formatNumber(dailyEnergy, 2)} kWh</p>
         </div>
       </div>
     </div>
   );
 }
-

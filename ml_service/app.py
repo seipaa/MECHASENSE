@@ -26,7 +26,7 @@ from joblib import load
 
 # Model paths
 BASE_DIR = Path(__file__).parent
-MODEL_DIR = BASE_DIR / "models"
+MODEL_DIR = BASE_DIR / "model" if (BASE_DIR / "model").exists() else BASE_DIR / "models"
 
 # Feature columns expected by the model
 FEATURE_COLS = ['mean_bearing_1', 'std_bearing_1', 'max_bearing_1', 'min_bearing_1']
@@ -45,11 +45,12 @@ class TimeSeriesFeatureEngineer(BaseEstimator, TransformerMixin):
     """
     
     def __init__(self, feature_cols=None, rolling_windows=[3, 5, 10], 
-                 lag_periods=[1, 2, 3], create_interactions=True):
+                 lag_periods=[1, 2, 3], create_interactions=True, create_diffs=True):
         self.feature_cols = feature_cols
         self.rolling_windows = rolling_windows
         self.lag_periods = lag_periods
         self.create_interactions = create_interactions
+        self.create_diffs = create_diffs
         self.engineered_feature_names_ = []
     
     def fit(self, X, y=None):
@@ -84,11 +85,12 @@ class TimeSeriesFeatureEngineer(BaseEstimator, TransformerMixin):
                 X_eng[f'{col}_lag_{lag}'] = X_eng[col].shift(lag).bfill()
         
         # 3. Rate of Change
-        for col in self.feature_cols:
-            if col not in X_eng.columns:
-                continue
-            X_eng[f'{col}_diff'] = X_eng[col].diff().fillna(0)
-            X_eng[f'{col}_pct_change'] = X_eng[col].pct_change().fillna(0).replace([np.inf, -np.inf], 0)
+        if getattr(self, 'create_diffs', True):
+            for col in self.feature_cols:
+                if col not in X_eng.columns:
+                    continue
+                X_eng[f'{col}_diff'] = X_eng[col].diff().fillna(0)
+                X_eng[f'{col}_pct_change'] = X_eng[col].pct_change().fillna(0).replace([np.inf, -np.inf], 0)
         
         # 4. Interaction Features
         if self.create_interactions and len(self.feature_cols) > 1:
@@ -105,6 +107,11 @@ class TimeSeriesFeatureEngineer(BaseEstimator, TransformerMixin):
     
     def get_feature_names_out(self, input_features=None):
         return np.array(self.engineered_feature_names_)
+
+# Model di-pickle dari notebook, jadi class tercatat sebagai __main__.TimeSeriesFeatureEngineer.
+# Daftarkan juga di __main__ supaya load berhasil saat dijalankan via `uvicorn app:app`.
+import __main__
+__main__.TimeSeriesFeatureEngineer = TimeSeriesFeatureEngineer
 
 # ============================================================
 # PYDANTIC MODELS
@@ -358,4 +365,4 @@ async def predict_both(request: PredictionRequest):
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8001)
+    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", 8001)))

@@ -8,23 +8,46 @@ Mechasense is a monitoring and predictive maintenance platform for AC motors tha
 
 ## Features
 
-- **Real-time Dashboard**: Monitor 5 sensors (MLX90614, PZEM-004T, DS18B20, GP2Y1010, MPU6050) in real-time via Firebase
+- **Real-time Dashboard**: Monitor 5 sensors (MLX90614, PZEM-004T, DS18B20, GP2Y1010, MPU6050) in real-time via MQTT
+- **Live / Simulation / Auto data mode**: the web app keeps working even when the ESP is off (it falls back to simulated data automatically)
 - **ML Health Score & Bearing Prediction**: Machine Learning model for motor health scoring and bearing failure prediction
 - **Expert System Diagnosis**: Rule-based diagnosis with certainty factor and fuzzy logic for motor problem analysis
-- **Historical Analytics**: Trend visualization with configurable time ranges (1h, 6h, 24h, 7d)
+- **Historical Analytics**: Trend visualization (5m, 15m, 30m, 1h) of the data received by the browser
 - **Smart Alerts**: Automated alerts based on parameter thresholds
-- **Modern UI**: Clean, responsive dashboard with industrial design
+- **Modern UI**: Clean, responsive dashboard with industrial design, plus an Instagram-style bottom tab bar on mobile
 
 ---
 
 ## Tech Stack
 
-- **Frontend**: React 18 + Next.js 14 (App Router)
+- **Frontend**: React 18 + Next.js 14 (App Router, static export)
 - **Language**: TypeScript
 - **Styling**: Tailwind CSS
 - **Charts**: Recharts
-- **Database**: Firebase Realtime Database
-- **ML Service**: Python Flask (optional, for advanced ML predictions)
+- **Realtime data**: MQTT over WebSocket (`mqtt.js`), no database or backend
+- **Hosting**: Cloudflare Workers (Static Assets), deployed automatically from GitHub
+- **ML inference**: scikit-learn models exported to ONNX and run in the browser with `onnxruntime-web` (WebAssembly)
+
+---
+
+## Architecture
+
+```
+ ESP32 ──MQTT/TCP (1883/8883)──►  MQTT Broker  ◄──MQTT/WSS (8084)── Browser (Mechasense web)
+                                 (EMQX/HiveMQ)                        ▲
+                                                                      │ static HTML/JS
+                                                         Cloudflare Workers (static assets)
+```
+
+- The ESP32 publishes JSON to `<TOPIC_BASE>/telemetry` (retained) and `online`/`offline` to `<TOPIC_BASE>/status` (Last Will).
+- The browser subscribes directly to the broker over `wss://`. There is no server or backend to run,
+  so Cloudflare only needs to serve static files.
+- **Data mode** (selected in the navbar, stored in the browser):
+  - **Auto** (default): uses ESP data if it arrived within the last 20 seconds, otherwise falls back to simulation.
+  - **Live**: ESP data only (if the ESP is off, the last reading or a "Waiting for data" screen is shown).
+  - **Simulation**: synthetic data with periodic bearing fault episodes, for demos.
+- The health score and ML predictions are computed in the browser. The ONNX models (`public/models/ml/`) and the
+  WebAssembly runtime (`/ort/`) are served as static files, so no Python server is needed.
 
 ---
 
@@ -34,45 +57,35 @@ Mechasense is a monitoring and predictive maintenance platform for AC motors tha
 mechasense/
 ├── app/
 │   ├── dashboard/          # Main monitoring dashboard
-│   ├── analytics/          # Historical data & trends
+│   ├── analytics/          # Trends from in-browser history
 │   ├── ai-center/          # ML predictions & expert system
-│   ├── settings/           # Configuration
-│   ├── api/
-│   │   ├── ingest/         # ESP data ingestion endpoint
-│   │   ├── latest/         # Get latest sensor data
-│   │   └── ml/predict/     # ML prediction endpoint
-│   ├── layout.tsx
-│   ├── page.tsx
-│   └── globals.css
-├── components/             # Reusable UI components
-│   ├── Navbar.tsx
-│   ├── SensorStatusCard.tsx
-│   ├── MotorOverviewCard.tsx
-│   ├── TemperaturePanel.tsx
-│   ├── VibrationPanel.tsx
-│   ├── ElectricalPanel.tsx
-│   ├── DustPanel.tsx
-│   └── AlertList.tsx
+│   ├── settings/           # Data mode & MQTT broker
+│   ├── layout.tsx          # Wraps app in <TelemetryProvider>
+│   └── page.tsx
+├── components/
+│   ├── TelemetryProvider.tsx   # Single data stream: MQTT + simulator + accumulators
+│   ├── Navbar.tsx              # Desktop navbar + mobile top bar, bottom tab bar & data source sheet
+│   ├── DataModeSwitch.tsx      # Auto / Live / Simulation switch + status badge
+│   ├── WaitingForData.tsx
+│   └── ...                     # Panels & cards
 ├── hooks/
-│   └── useRealtimeSensorData.ts  # Real-time Firebase data hook
+│   └── useRealtimeSensorData.ts
 ├── lib/
-│   ├── firebaseClient.ts   # Firebase configuration
-│   ├── thresholds.ts       # Threshold logic & colors
-│   ├── calculateHealthScore.ts  # Formula-based health calculation
-│   ├── utils.ts            # Utility functions
-│   └── expert-system/      # Expert system module
-│       ├── symptoms.ts     # Motor symptom definitions
-│       ├── rules.ts        # Diagnosis rules
-│       ├── fuzzyMembership.ts  # Fuzzy logic mapping
-│       └── diagnosisEngine.ts  # Diagnosis engine
-├── ml_service/             # Python ML service
-│   ├── app.py              # Flask API server
-│   ├── models/             # Trained ML models
-│   └── requirements.txt
-├── package.json
-├── tailwind.config.ts
-├── tsconfig.json
-└── README.md
+│   ├── mqtt.ts             # Browser MQTT client (WebSocket)
+│   ├── mlPrediction.ts     # Health score + in-browser ONNX inference
+│   ├── telemetry/          # types, config, payload parser, simulator
+│   ├── thresholds.ts
+│   ├── calculateHealthScore.ts
+│   └── expert-system/
+├── IoT Code/
+│   └── Esp_to_MQTT/        # ESP32 → MQTT firmware (use this one)
+├── public/models/ml/       # ONNX models (generated by ml_service/export_onnx.py)
+├── scripts/
+│   ├── mock-esp.mjs        # Pretends to be the ESP to test Live mode
+│   └── copy-ort-wasm.mjs   # Copies the onnxruntime-web runtime to public/ort (runs on dev/build)
+├── ml_service/             # Training, .pkl models, and the ONNX export script
+├── wrangler.jsonc          # Cloudflare Workers configuration
+└── next.config.js          # output: 'export'
 ```
 
 ---
@@ -81,49 +94,87 @@ mechasense/
 
 ### Prerequisites
 
-- Node.js 18+
-- npm or yarn
-- Python 3.8+ (optional, for ML service)
-- Firebase project with Realtime Database
+- Node.js 20+
+- Python 3.10+ (only to retrain / export the ML models)
 
-### Installation
-
-1. **Clone repository**
+### Run locally
 
 ```bash
-git clone https://github.com/seipaa/mechasense.git
-cd mechasense
-```
-
-2. **Install dependencies**
-
-```bash
+git clone https://github.com/seipaa/MECHASENSE.git
+cd MECHASENSE
 npm install
-```
-
-3. **Setup Firebase**
-
-Create a `.env.local` file with your Firebase configuration:
-
-```env
-NEXT_PUBLIC_FIREBASE_API_KEY=your_api_key
-NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=your_project.firebaseapp.com
-NEXT_PUBLIC_FIREBASE_DATABASE_URL=https://your_project.firebaseio.com
-NEXT_PUBLIC_FIREBASE_PROJECT_ID=your_project_id
-NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=your_project.appspot.com
-NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
-NEXT_PUBLIC_FIREBASE_APP_ID=your_app_id
-```
-
-4. **Run development server**
-
-```bash
 npm run dev
 ```
 
-5. **Open browser**
+Open [http://localhost:3000/dashboard](http://localhost:3000/dashboard). With no configuration at all, the app runs
+against the public broker `broker.emqx.io` in **Auto** mode (simulated data until the ESP sends data).
 
-Navigate to [http://localhost:3000/dashboard](http://localhost:3000/dashboard)
+Optional configuration: copy `.env.example` to `.env.local`, or change it directly on the **Settings** page.
+
+### Test Live mode without an ESP
+
+```bash
+npm run mock:esp
+```
+
+This script publishes ESP32-like data to the broker. Within a few seconds the navbar badge changes to **LIVE · ESP Online**.
+Stop it (Ctrl+C) and after ~20 seconds Auto mode returns to simulation.
+
+---
+
+## Deploy to Cloudflare Workers (via GitHub)
+
+The app is built into static files (`out/`) and served by Cloudflare Workers Static Assets (`wrangler.jsonc`).
+
+1. Push this repo to GitHub.
+2. Open **Cloudflare Dashboard → Workers & Pages → Create → Import a repository** and pick this repo.
+3. Build settings:
+   - **Build command**: `npm run build`
+   - **Deploy command**: `npx wrangler deploy`
+   - **Root directory**: `/`
+4. (Optional) **Settings → Build → Variables**: set the `NEXT_PUBLIC_*` variables from `.env.example`.
+   They are read at **build** time, so a redeploy is needed after changing them (or just change them on the Settings page).
+5. Save & Deploy. Every push to the main branch redeploys automatically.
+
+Manual deploy from your machine also works: `npx wrangler login`, then `npm run deploy`.
+Preview the production build locally: `npm run preview` (http://localhost:8787).
+
+---
+
+## ESP32 Integration (MQTT)
+
+Use the firmware `IoT Code/Esp_to_MQTT/Esp_to_MQTT.ino` (requires the **PubSubClient** library).
+Fill in `WIFI_SSID`, `WIFI_PASSWORD`, `MQTT_HOST`, `MQTT_PORT`, and `TOPIC_BASE`; they must match the web Settings.
+
+| | ESP32 | Web (browser) |
+|---|---|---|
+| EMQX public broker | `broker.emqx.io:1883` (TCP) | `wss://broker.emqx.io:8084/mqtt` |
+| HiveMQ public broker | `broker.hivemq.com:1883` (TCP) | `wss://broker.hivemq.com:8884/mqtt` |
+| HiveMQ Cloud / EMQX Serverless (private) | `<cluster>:8883` (TLS, `MQTT_USE_TLS 1`) | `wss://<cluster>:8884/mqtt` |
+
+**Topics**: `<TOPIC_BASE>/telemetry` (JSON, retained) and `<TOPIC_BASE>/status` (`online`/`offline`, retained).
+
+**Example JSON payload** (`timestamp` may be in seconds or milliseconds; the ESP must be NTP-synced):
+
+```json
+{
+  "voltage": 220.4, "current": 2.61, "power": 495.2, "energy": 12.345,
+  "frequency": 50.0, "pf": 0.86, "apparent_power": 575.3, "load_index": 0.86,
+  "current_freq_ratio": 0.0522,
+  "motor_temp": 34.2, "ambient_temp": 29.1, "bearing_temp": 32.6,
+  "delta_temp": 3.5, "temp_gradient": 5.1, "bearing_motor_temp_diff": -1.6, "hotspot": false,
+  "dust": 45.3, "soiling_loss": 15.1,
+  "vibration_rms_mm_s": 2.15, "vibration_peak_g": 0.08, "crest_factor": 3.1,
+  "unbalance": 35.8, "bearing_health": 64.2,
+  "timestamp": 1766450000
+}
+```
+
+### Broker security notes
+
+- Anyone can read from and write to a public broker. That is fine for a demo/portfolio, but use a unique `TOPIC_BASE`.
+- For production, use a private broker (HiveMQ Cloud / EMQX Serverless free tier) with **2 credentials**:
+  one for the ESP (publish) and one for the web (**subscribe-only**). The web credentials are always visible in the browser, so never grant them publish rights.
 
 ---
 
@@ -141,9 +192,10 @@ The AI Center (`/ai-center`) combines two diagnostic systems:
   - Voltage deviation
   - Dust density
 
-- **ML Prediction** (requires Python service):
-  - Classification: Will the bearing fail soon? (Yes/No)
-  - Regression: Estimated time to failure (hours/minutes)
+- **ML Prediction** (runs in the browser, no server):
+  - Classification: Will the bearing fail soon? (Yes/No) — Random Forest Classifier
+  - Regression: Estimated time to failure (hours/minutes) — Random Forest Regressor
+  - Features: mean/std/max/min of the last 10 vibration RMS readings
 
 ### 2. Expert System Motor Diagnosis
 
@@ -168,32 +220,6 @@ Interactive rule-based diagnosis system using:
 | 8   | Rough or abnormal sound           | 1.0       |
 | 9   | Capacitor is swollen              | 0.9       |
 | 10  | Motor weak despite normal voltage | 1.0       |
-
----
-
-## ESP32 Integration
-
-### Sending Data from ESP32
-
-ESP32 sends sensor data via HTTP POST to Firebase or the `/api/ingest` endpoint.
-
-**Example JSON payload:**
-
-```json
-{
-  "motorId": "default-motor-1",
-  "gridVoltage": 220.5,
-  "motorCurrent": 3.8,
-  "powerConsumption": 835.0,
-  "powerFactor": 0.88,
-  "dailyEnergyKwh": 18.5,
-  "gridFrequency": 50.1,
-  "vibrationRms": 2.3,
-  "motorSurfaceTemp": 68.2,
-  "bearingTemp": 65.5,
-  "dustDensity": 35.0
-}
-```
 
 ---
 
@@ -231,29 +257,21 @@ Thresholds can be adjusted in `lib/thresholds.ts`.
 
 ---
 
-## ML Service (Optional)
+## ML Models (ONNX in the browser)
 
-To enable advanced ML predictions:
+The Random Forest models (`ml_service/model/*.pkl`) are exported to `public/models/ml/klasifikasi.onnx` and
+`prediksi.onnx`. When **Run Analysis** is pressed, the browser loads `onnxruntime-web` (WebAssembly, ~14 MB,
+downloaded once and then cached) and the models (~5 MB), then runs the prediction locally.
 
-1. **Navigate to ML service directory**
+After retraining a model, export it to ONNX again:
 
 ```bash
 cd ml_service
-```
-
-2. **Install Python dependencies**
-
-```bash
 pip install -r requirements.txt
+python export_onnx.py
 ```
 
-3. **Run the ML service**
-
-```bash
-python app.py
-```
-
-The ML service runs on `http://localhost:5001` by default.
+See [`ml_service/README.md`](ml_service/README.md) for details.
 
 ---
 
@@ -262,16 +280,19 @@ The ML service runs on `http://localhost:5001` by default.
 ### Available Scripts
 
 - `npm run dev` - Start development server
-- `npm run build` - Build for production
-- `npm run start` - Start production server
+- `npm run build` - Static export to the `out/` folder
+- `npm run preview` - Build + run locally on the Cloudflare runtime (wrangler)
+- `npm run deploy` - Build + deploy to Cloudflare Workers
+- `npm run mock:esp` - Simulate an ESP32 publishing to the broker
 - `npm run lint` - Run ESLint
 
 ### Adding New Sensors
 
-1. Update Firebase data structure
-2. Update threshold logic (`lib/thresholds.ts`)
-3. Create/update UI components
-4. Update health score calculation if needed
+1. Add the field to the ESP firmware (JSON payload)
+2. Update `lib/telemetry/types.ts` and the mapping in `lib/telemetry/parse.ts` (+ `simulator.ts`)
+3. Update threshold logic (`lib/thresholds.ts`)
+4. Create/update UI components
+5. Update health score calculation if needed
 
 ---
 

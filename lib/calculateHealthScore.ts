@@ -5,7 +5,7 @@
  * Higher score = healthier motor.
  */
 
-import { type ParameterStatus, getParameterStatus } from './thresholds';
+import { type StatusLevel as ParameterStatus } from './thresholds';
 
 export interface SensorReading {
   // Electrical

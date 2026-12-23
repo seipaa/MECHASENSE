@@ -1,8 +1,15 @@
-fastapi==0.104.1
-uvicorn==0.24.0
-pandas==2.1.3
-numpy==1.26.2
-scikit-learn==1.3.2
-joblib==1.3.2
-pydantic==2.5.2
-python-multipart==0.0.6
+pandas==2.2.3
+numpy==2.2.1
+# Harus sama dengan versi saat model di-pickle (1.7.x)
+scikit-learn==1.7.1
+joblib==1.4.2
+
+# Ekspor ke ONNX (export_onnx.py)
+skl2onnx==1.21.0
+onnx==1.24.0
+onnxruntime==1.32.0
+
+# Opsional: API lokal (app.py)
+fastapi==0.115.6
+uvicorn==0.32.1
+pydantic==2.10.4

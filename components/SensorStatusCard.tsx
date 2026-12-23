@@ -20,16 +20,13 @@ export function SensorStatusCard({ parameter, value, history = [] }: SensorStatu
   return (
     <div className="card hover:shadow-lg transition-shadow">
       <div className="flex items-start justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <span className="text-2xl">{config.icon}</span>
-          <div>
-            <h3 className="text-sm font-medium text-gray-600">{config.label}</h3>
-            <div className="flex items-baseline gap-1 mt-1">
-              <span className="text-2xl font-bold text-gray-900">
-                {formatNumber(value, parameter === 'powerFactor' ? 3 : 1)}
-              </span>
-              <span className="text-sm text-gray-500">{config.unit}</span>
-            </div>
+        <div>
+          <h3 className="text-sm font-medium text-gray-600">{config.label}</h3>
+          <div className="flex items-baseline gap-1 mt-1">
+            <span className="text-2xl font-bold text-gray-900">
+              {formatNumber(value, parameter === 'powerFactor' ? 3 : 1)}
+            </span>
+            <span className="text-sm text-gray-500">{config.unit}</span>
           </div>
         </div>
         

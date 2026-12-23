@@ -31,6 +31,13 @@ yarn-error.log*
 # vercel
 .vercel
 
+# cloudflare
+.wrangler/
+
+# onnxruntime-web wasm (disalin otomatis saat dev/build)
+/public/ort/
+.dev.vars*
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

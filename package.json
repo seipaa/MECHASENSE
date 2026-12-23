@@ -4,23 +4,24 @@
   "description": "Smart monitoring & predictive maintenance for AC motors",
   "private": true,
   "scripts": {
+    "predev": "node scripts/copy-ort-wasm.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/copy-ort-wasm.mjs",
     "build": "next build",
-    "start": "next start",
     "lint": "next lint",
-    "postinstall": "prisma generate",
-    "prisma:migrate": "prisma migrate dev",
-    "prisma:seed": "tsx prisma/seed.ts"
+    "preview": "npm run build && wrangler dev",
+    "deploy": "npm run build && wrangler deploy",
+    "mock:esp": "node scripts/mock-esp.mjs"
   },
   "dependencies": {
-    "@prisma/client": "^5.19.0",
     "@react-three/drei": "^9.88.13",
     "@react-three/fiber": "^8.15.19",
     "animejs": "^4.2.2",
     "date-fns": "^3.6.0",
     "fflate": "^0.8.2",
-    "firebase": "^12.7.0",
+    "mqtt": "^5.10.0",
     "next": "^14.2.33",
+    "onnxruntime-web": "^1.31.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "recharts": "^2.12.7",
@@ -33,14 +34,13 @@
     "@types/three": "^0.182.0",
     "autoprefixer": "^10.4.20",
     "eslint": "^8",
-    "eslint-config-next": "^16.0.8",
+    "eslint-config-next": "^14.2.33",
     "postcss": "^8.4.47",
-    "prisma": "^5.19.0",
     "tailwindcss": "^3.4.1",
-    "tsx": "^4.7.1",
-    "typescript": "^5"
+    "typescript": "^5",
+    "wrangler": "^4.0.0"
   },
-  "prisma": {
-    "seed": "tsx prisma/seed.ts"
+  "engines": {
+    "node": ">=20"
   }
 }

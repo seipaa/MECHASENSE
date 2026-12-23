@@ -72,11 +72,11 @@ export function calculateDiagnosisSummary(
 
     let label: string;
     if (percent <= 40) {
-      label = "Ringan";
+      label = "Minor";
     } else if (percent <= 70) {
-      label = "Sedang";
+      label = "Moderate";
     } else {
-      label = "Berat";
+      label = "Severe";
     }
 
     // ==============================
