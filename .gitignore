@@ -49,5 +49,7 @@ prisma/dev.db-journal
 
 serviceAccountKey.json
 venv/
+__pycache__/
+*.pyc
 
 
